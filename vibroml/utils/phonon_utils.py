@@ -58,7 +58,7 @@ except ImportError:
 # Ensure these imports are correct based on your project structure
 from .config import EV_TO_THZ_FACTOR, THZ_TO_CM_FACTOR, EV_TO_CM_FACTOR
 from .plotting_utils import plot_phonon_results, plot_pdos
-from .utils import save_raw_data, is_slab_mode, SLAB_PBC
+from .utils import save_raw_data, is_slab_mode, SLAB_PBC, is_phonopy_backend
 from .genetic_algorithm import GeneticAlgorithm
 from .structure_utils import estimate_commensurate_supercell_size
 
@@ -1231,50 +1231,13 @@ def _compute_phonon_forces(args):
    forces = atoms_copy.get_forces()
    return (disp_id, forces.copy())
 
-def _run_phonon_displacements_parallel(ph, atoms, calculator, supercell, delta, max_workers,
-                                       engine=None, model_name=None,
-                                       checkpoint_path=None, nep_model_path=None,
-                                       checkpoint_model_path=None):
-   """Run phonon force evaluations in parallel using ThreadPoolExecutor.
-
-   This bypasses ASE's sequential Phonons.run() by:
-   1. Pre-generating all displaced supercell configurations
-   2. Evaluating forces concurrently with pre-initialized calculators
-   3. Populating the Phonons cache so read() can assemble force constants
-
-   The key insight is that each phonon displacement is an independent
-   single-point force calculation - no data dependency between displacements.
-
-   Each thread gets its own calculator instance because ASE's Calculator
-   base class has internal state (self.atoms, cached results) that is not
-   thread-safe.
-   """
-   from ase.utils.filecache import MultiFileJSONCache
-
-   # Build the supercell
-   atoms_N = atoms * supercell
-   natoms = len(atoms)
-   offset = natoms * ph.offset
-   pos = atoms_N.positions[offset: offset + natoms].copy()
-
-   # Pre-generate ALL displaced configurations
-   tasks = []
-
-   # Equilibrium configuration
-   eq_atoms = atoms_N.copy()
-   tasks.append(("eq", eq_atoms))
-
-   # All displacements: for each atom, each direction, each sign
-   for a in ph.indices:
-       for i in range(3):
-           for sign in [-1, 1]:
-               disp_id = f"{a}_{i}_{'p' if sign > 0 else 'm'}"
-               disp_atoms = atoms_N.copy()
-               disp_atoms.positions[offset + a, i] = pos[a, i] + sign * delta
-               tasks.append((disp_id, disp_atoms))
-
+def _evaluate_displacement_forces(tasks, calculator, max_workers, engine=None, model_name=None,
+                                  checkpoint_path=None, nep_model_path=None,
+                                  checkpoint_model_path=None):
+   """Evaluate forces for a list of (id, Atoms) tasks, serially or with a
+   thread pool of pre-initialized calculators. Returns {id: forces or None}."""
    n_disp = len(tasks)
-   n_atoms_supercell = len(atoms_N)
+   n_atoms_supercell = len(tasks[0][1])
    print(f"   Parallel phonon: {n_disp} displacements, {max_workers} workers")
    print(f"   Supercell atoms: {n_atoms_supercell}")
 
@@ -1340,6 +1303,55 @@ def _run_phonon_displacements_parallel(ph, atoms, calculator, supercell, delta, 
       # Clear pre-initialized calculators
       _phonon_preinitialized_calcs.clear()
 
+   return results
+
+def _run_phonon_displacements_parallel(ph, atoms, calculator, supercell, delta, max_workers,
+                                       engine=None, model_name=None,
+                                       checkpoint_path=None, nep_model_path=None,
+                                       checkpoint_model_path=None):
+   """Run phonon force evaluations in parallel using ThreadPoolExecutor.
+
+   This bypasses ASE's sequential Phonons.run() by:
+   1. Pre-generating all displaced supercell configurations
+   2. Evaluating forces concurrently with pre-initialized calculators
+   3. Populating the Phonons cache so read() can assemble force constants
+
+   The key insight is that each phonon displacement is an independent
+   single-point force calculation - no data dependency between displacements.
+
+   Each thread gets its own calculator instance because ASE's Calculator
+   base class has internal state (self.atoms, cached results) that is not
+   thread-safe.
+   """
+   from ase.utils.filecache import MultiFileJSONCache
+
+   # Build the supercell
+   atoms_N = atoms * supercell
+   natoms = len(atoms)
+   offset = natoms * ph.offset
+   pos = atoms_N.positions[offset: offset + natoms].copy()
+
+   # Pre-generate ALL displaced configurations
+   tasks = []
+
+   # Equilibrium configuration
+   eq_atoms = atoms_N.copy()
+   tasks.append(("eq", eq_atoms))
+
+   # All displacements: for each atom, each direction, each sign
+   for a in ph.indices:
+       for i in range(3):
+           for sign in [-1, 1]:
+               disp_id = f"{a}_{i}_{'p' if sign > 0 else 'm'}"
+               disp_atoms = atoms_N.copy()
+               disp_atoms.positions[offset + a, i] = pos[a, i] + sign * delta
+               tasks.append((disp_id, disp_atoms))
+
+   results = _evaluate_displacement_forces(
+       tasks, calculator, max_workers, engine=engine, model_name=model_name,
+       checkpoint_path=checkpoint_path, nep_model_path=nep_model_path,
+       checkpoint_model_path=checkpoint_model_path)
+
    # Populate the Phonons cache so read() can assemble force constants
    cache = MultiFileJSONCache(ph.name)
 
@@ -1397,21 +1409,32 @@ def run_phonon_calculation(atoms, calculator, supercell_dims, delta, output_dir,
    if os.path.exists(phonon_calc_path):
        print(f"   Clearing existing phonon calculation directory: {phonon_calc_path}")
        shutil.rmtree(phonon_calc_path)
-   ph = Phonons(atoms, calculator, supercell=supercell, delta=delta, name=phonon_calc_path)
 
-   if max_workers > 1:
-       _run_phonon_displacements_parallel(
-           ph, atoms, calculator, supercell, delta, max_workers,
-           engine=engine, model_name=model_name,
-           checkpoint_path=checkpoint_path, nep_model_path=nep_model_path,
-           checkpoint_model_path=checkpoint_model_path
-       )
+   if is_phonopy_backend():
+       from .phonopy_backend import run_phonopy_phonons
+       ph = run_phonopy_phonons(
+           atoms, supercell, delta, phonon_calc_path,
+           lambda tasks: _evaluate_displacement_forces(
+               tasks, calculator, max_workers, engine=engine, model_name=model_name,
+               checkpoint_path=checkpoint_path, nep_model_path=nep_model_path,
+               checkpoint_model_path=checkpoint_model_path),
+           output_dir=output_dir)
    else:
-       ph.run()
+       ph = Phonons(atoms, calculator, supercell=supercell, delta=delta, name=phonon_calc_path)
 
-   # Read forces and assemble the dynamical matrix
-   ph.read(acoustic=True)
-   ph.clean()
+       if max_workers > 1:
+           _run_phonon_displacements_parallel(
+               ph, atoms, calculator, supercell, delta, max_workers,
+               engine=engine, model_name=model_name,
+               checkpoint_path=checkpoint_path, nep_model_path=nep_model_path,
+               checkpoint_model_path=checkpoint_model_path
+           )
+       else:
+           ph.run()
+
+       # Read forces and assemble the dynamical matrix
+       ph.read(acoustic=True)
+       ph.clean()
 
    print("Phonon calculation completed.")
    end = time.time()

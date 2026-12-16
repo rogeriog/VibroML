@@ -125,6 +125,15 @@ def is_fix_symmetry_mode():
     return os.environ.get("VIBROML_FIX_SYMMETRY") == "1"
 
 
+# Symmetry tolerance for phonopy displacements and force-constant symmetrization.
+PHONOPY_SYMPREC = 1e-3
+
+
+def is_phonopy_backend():
+    """True when --phonon-backend phonopy is active."""
+    return os.environ.get("VIBROML_PHONON_BACKEND") == "phonopy"
+
+
 def parse_supercell_dimensions(supercell_input):
     """
     Parse supercell dimensions; in slab mode the out-of-plane repetition is forced to 1.
@@ -497,6 +506,12 @@ def get_arg_parser_and_settings():
                              'that precedes phonon/MD analysis. For MLIPs without exact rotational equivariance (e.g. PET), '
                              'whose forces/stress can otherwise break the cell symmetry. Soft-mode search (GA etc.) '
                              'offspring relaxations are not constrained.')
+    parser.add_argument('--phonon-backend', choices=['ase', 'phonopy'], default='ase',
+                        help='Force constants and Fourier interpolation for the finite-displacement phonons. '
+                             '"ase" (default): ASE Phonons. "phonopy": symmetry-reduced displacements, symmetrized '
+                             'force constants and minimum-image interpolation (symprec 1e-3); removes spurious '
+                             'imaginary pockets between commensurate q-points, notably for 2D and hexagonal cells. '
+                             'Does not affect --phonon-uq.')
     parser.add_argument('--phonon-uq', action='store_true', default=False,
                         help='Compute phonon band structure with uncertainty quantification (UQ) using the LLPR committee ensemble. '
                              'Requires --engine pet with a UQ-capable model (pet-mad-xs or pet-mad-s v1.5.0) '

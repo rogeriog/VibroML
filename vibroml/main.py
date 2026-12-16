@@ -30,6 +30,13 @@ def main():
     if args.fix_symmetry:
         os.environ["VIBROML_FIX_SYMMETRY"] = "1"
         print("Fix-symmetry mode: initial relaxation keeps the input space group.")
+    if args.phonon_backend == "phonopy":
+        try:
+            import phonopy  # noqa: F401  (optional dependency)
+        except ImportError:
+            sys.exit("--phonon-backend phonopy requires phonopy (pip install phonopy).")
+        os.environ["VIBROML_PHONON_BACKEND"] = "phonopy"
+        print("Phonon backend: phonopy.")
 
     # Manually handle defaults for list-based arguments to avoid argparse issues.
     # This ensures that user-provided flags REPLACE the defaults, not append to them.
