@@ -64,8 +64,10 @@ def run_phonopy_phonons(atoms, supercell, delta, name, evaluate_forces, output_d
                             cell=np.array(atoms.cell),
                             scaled_positions=atoms.get_scaled_positions(),
                             masses=atoms.get_masses())
+    # The input cell must stay the primitive cell, so that q-points and atom order match
+    # the ASE Phonons object. Explicit identity: phonopy >= 3 treats None as "auto".
     phonon = Phonopy(unitcell, supercell_matrix=np.diag(supercell),
-                     primitive_matrix=None, symprec=PHONOPY_SYMPREC)
+                     primitive_matrix=np.eye(3), symprec=PHONOPY_SYMPREC)
     phonon.generate_displacements(distance=delta, is_plusminus="auto")
 
     def to_ase(cell):
