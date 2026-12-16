@@ -23,6 +23,13 @@ def main():
         sys.exit(1)
 
     args = parser.parse_args()
+    if args.slab:
+        # Read by is_slab_mode(); an env var also reaches spawned GA/phonon workers.
+        os.environ["VIBROML_SLAB"] = "1"
+        print("Slab mode: 2D periodicity, vacuum along the third cell vector.")
+    if args.fix_symmetry:
+        os.environ["VIBROML_FIX_SYMMETRY"] = "1"
+        print("Fix-symmetry mode: initial relaxation keeps the input space group.")
 
     # Manually handle defaults for list-based arguments to avoid argparse issues.
     # This ensures that user-provided flags REPLACE the defaults, not append to them.
@@ -35,6 +42,8 @@ def main():
     else:
         # This path is taken by our test script, which provides a command-line value
         args.screen_supercell_ns = parse_cli_screen_supercell_ns(args.screen_supercell_ns)
+    if args.slab:
+        args.screen_supercell_ns = [parse_supercell_dimensions(sc) for sc in args.screen_supercell_ns]
 
     if args.screen_deltas is None:
         args.screen_deltas = default_settings.get("screen_deltas", [0.05, 0.03, 0.01])

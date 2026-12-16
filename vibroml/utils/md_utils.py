@@ -27,6 +27,7 @@ from pymatgen.io.ase import AseAtomsAdaptor
 from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 
 import json
+from .utils import is_slab_mode
 
 
 class StressMDLogger:
@@ -262,7 +263,8 @@ def setup_npt_ensemble(atoms: Atoms, temperature: float, pressure: float,
         temperature_K=temperature,
         externalstress=pressure_ase,
         ttime=50 * units.fs,  # Thermostat time constant
-        pfactor=75 * units.fs**2  # Barostat time constant
+        pfactor=75 * units.fs**2,  # Barostat time constant
+        mask=(1, 1, 0) if is_slab_mode() else None,  # slab: no barostat along vacuum
     )
 
     return dynamics

@@ -58,7 +58,7 @@ except ImportError:
 # Ensure these imports are correct based on your project structure
 from .config import EV_TO_THZ_FACTOR, THZ_TO_CM_FACTOR, EV_TO_CM_FACTOR
 from .plotting_utils import plot_phonon_results, plot_pdos
-from .utils import save_raw_data
+from .utils import save_raw_data, is_slab_mode, SLAB_PBC
 from .genetic_algorithm import GeneticAlgorithm
 from .structure_utils import estimate_commensurate_supercell_size
 
@@ -100,6 +100,8 @@ def compute_stability_metrics_from_phonons(
     if q_mesh_mode == "adaptive":
         cell = np.asarray(ph.atoms.cell)
         q_mesh = compute_adaptive_q_mesh(cell)
+    if is_slab_mode():
+        q_mesh = (q_mesh[0], q_mesh[1], 1)
 
     qpoints = monkhorst_pack(q_mesh)
     energies_eV = ph.band_structure(qpoints, modes=False, verbose=False)
@@ -119,7 +121,8 @@ def compute_stability_metrics_from_phonons(
     # so instabilities concentrated there (e.g. M-point tilts) are reported
     # separately rather than inferred from the mesh alone.
     try:
-        special_points = ph.atoms.cell.bandpath().special_points
+        special_points = ph.atoms.cell.bandpath(
+            pbc=SLAB_PBC if is_slab_mode() else True).special_points
         if special_points:
             sp_labels = sorted(special_points)
             sp_q = np.array([special_points[k] for k in sp_labels])
@@ -436,6 +439,7 @@ def run_single_phonon_analysis(atoms, calculator, engine, units, supercell_dims,
             mode = "fixed"
          stability_metrics_result = compute_stability_metrics_from_phonons(
             ph, q_mesh=q_mesh, q_mesh_mode=mode)
+         q_mesh = stability_metrics_result["q_mesh"]
          mesh_str = f"{q_mesh[0]}x{q_mesh[1]}x{q_mesh[2]}"
          print(f"\n   Stability metrics ({mesh_str} mesh, {mode}): "
                f"soft_frac={stability_metrics_result['soft_frac']:.4f}, "
@@ -752,7 +756,11 @@ def run_phonon_analysis_with_uq(
     n_disp, n_ens, n_at, _ = ensemble.forces.shape
     print(f"   {n_ens} ensemble members | {n_disp} displacements | {n_at} atoms/supercell")
 
-    ensemble.compute_bands(npoints=phonon_path_npoints)
+    if is_slab_mode():
+        ensemble.compute_bands(bandpath=atoms.cell.bandpath(pbc=SLAB_PBC),
+                               npoints=phonon_path_npoints)
+    else:
+        ensemble.compute_bands(npoints=phonon_path_npoints)
 
     # ── bsmin (from mean phonon, in requested units) ───────────────────────────
     mean_ph = ensemble.mean_phonon
@@ -1446,7 +1454,10 @@ def save_phonon_results(ph, output_dir, units, bs, dos, dos_energies):
 def get_phonon_results(ph, atoms, units, phonon_path_npoints=100, phonon_dos_grid=(40,40,40)):
    """Gets band structure and DOS results and converts units."""
    # Get the band path object
-   path = atoms.cell.bandpath(npoints=phonon_path_npoints) # Use phonon_path_npoints
+   path = atoms.cell.bandpath(npoints=phonon_path_npoints,
+                              pbc=SLAB_PBC if is_slab_mode() else True)
+   if is_slab_mode():
+       phonon_dos_grid = (phonon_dos_grid[0], phonon_dos_grid[1], 1)
 
    # --- Capture stderr to suppress ASE warnings and summarize ---
    old_stderr = sys.stderr

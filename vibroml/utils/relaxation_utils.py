@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import shutil
 
-from ase.constraints import UnitCellFilter
+from ase.filters import UnitCellFilter
 from ase.optimize import BFGS
 from pymatgen.io.ase import AseAtomsAdaptor
 from ase.io import read, write
@@ -48,7 +48,8 @@ except ImportError:
         pass
 
 # Check for GPUMD
-from .utils import HAVE_GPUMD
+from .utils import HAVE_GPUMD, SLAB_CELL_MASK, is_slab_mode, is_fix_symmetry_mode, FIX_SYMMETRY_SYMPREC
+from ase.constraints import FixSymmetry
 
 class MinimumIterationOptimizer:
     """
@@ -467,6 +468,9 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
     print("------------------------------------------")
 
     atoms.set_calculator(calculator)
+    if is_fix_symmetry_mode():
+        atoms.set_constraint(FixSymmetry(atoms, symprec=FIX_SYMMETRY_SYMPREC))
+        print(f"   FixSymmetry constraint applied (symprec={FIX_SYMMETRY_SYMPREC}).")
 
     # Get initial energy and stress
     initial_stress = None
@@ -490,7 +494,7 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
             # Generic ASE-based relaxation using BFGS + UnitCellFilter.
             # Originally tuned for MACE, but equally applicable to other
             # ASE-compatible MLIPs such as calorine NEP.
-            ucf = UnitCellFilter(atoms)
+            ucf = UnitCellFilter(atoms, mask=SLAB_CELL_MASK if is_slab_mode() else None)
             relax_log_path = os.path.join(output_dir, "relax.log")
             engine_tag = engine.upper()
             print(f"   {engine_tag} relaxation log will be written to: {relax_log_path}")
@@ -572,7 +576,7 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
                 print("   ERROR: eSEN (fairchem-core) not found – activate eSEN environment or use --engine mace")
                 sys.exit(1)
 
-            ucf = UnitCellFilter(atoms)
+            ucf = UnitCellFilter(atoms, mask=SLAB_CELL_MASK if is_slab_mode() else None)
             relax_log_path = os.path.join(output_dir, "relax.log")
             print(f"   eSEN relaxation log will be written to: {relax_log_path}")
             if save_trajectory:
@@ -614,7 +618,7 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
                 print("   ERROR: UMA (fairchem-core) not found – activate UMA environment or use --engine mace")
                 sys.exit(1)
 
-            ucf = UnitCellFilter(atoms)
+            ucf = UnitCellFilter(atoms, mask=SLAB_CELL_MASK if is_slab_mode() else None)
             relax_log_path = os.path.join(output_dir, "relax.log")
             print(f"   UMA relaxation log will be written to: {relax_log_path}")
             if save_trajectory:
@@ -706,6 +710,8 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
 
     end_time = time.time()
     print(f"» {engine.upper()} relaxation finished in {end_time - start_time:.2f} seconds.")
+    if is_fix_symmetry_mode():
+        atoms.set_constraint()
 
     # Check for convergence
     converged = False
@@ -803,6 +809,9 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
     analyze_symmetry(relaxed_atoms, output_dir, prefix="relaxed", auto_tune_symprec=True)
     print("------------------------------------------")
 
+    if is_fix_symmetry_mode():
+        # Phonon displacements must not be symmetrized by a leftover FixSymmetry constraint.
+        relaxed_atoms.set_constraint()
     return relaxed_atoms
 
 def relax_structures_in_folder(folder_path: str, calculator: Calculator, engine: str, fmax: float, save_trajectory: bool = False, relaxation_patience: int = 5, volume_expansion_threshold: float = 2.5):
@@ -897,7 +906,7 @@ def relax_structures_in_folder(folder_path: str, calculator: Calculator, engine:
                  atoms.set_calculator(calculator)
                  log_filename = cif_file.replace(".cif", "_relaxation.log")
                  traj_filename = cif_file.replace(".cif", "_relaxation.traj")
-                 ucf = UnitCellFilter(atoms)
+                 ucf = UnitCellFilter(atoms, mask=SLAB_CELL_MASK if is_slab_mode() else None)
 
                  # Conditionally pass trajectory argument
                  optimizer_kwargs = {"logfile": os.path.join(folder_path, log_filename)}

@@ -107,7 +107,35 @@ def load_default_settings(file_path="default_settings.json"):
         print(f"An unexpected error occurred while loading default settings from {full_path}: {e}")  
         return {}
     
+SLAB_PBC = (True, True, False)
+# UnitCellFilter Voigt mask (xx, yy, zz, yz, xz, xy): in-plane strain and shear only.
+SLAB_CELL_MASK = [1, 1, 0, 0, 0, 1]
+
+
+def is_slab_mode():
+    """True when --slab is active: 2D slab with vacuum along the third cell vector."""
+    return os.environ.get("VIBROML_SLAB") == "1"
+
+
+FIX_SYMMETRY_SYMPREC = 0.01
+
+
+def is_fix_symmetry_mode():
+    """True when --fix-symmetry is active: relax_structure keeps the input space group."""
+    return os.environ.get("VIBROML_FIX_SYMMETRY") == "1"
+
+
 def parse_supercell_dimensions(supercell_input):
+    """
+    Parse supercell dimensions; in slab mode the out-of-plane repetition is forced to 1.
+    """
+    dims = _parse_supercell_dimensions(supercell_input)
+    if is_slab_mode():
+        return (dims[0], dims[1], 1)
+    return dims
+
+
+def _parse_supercell_dimensions(supercell_input):
     """
     Parse supercell dimensions from various input formats.
     """
@@ -460,6 +488,15 @@ def get_arg_parser_and_settings():
                         help='Include phonon calculations in NEB methods. By default, NEB methods only perform NEB optimization without phonon analysis.')
     parser.add_argument('--compute-pdos', action='store_true', default=False,
                         help='Compute Projected Density of States (PDOS). This is computationally expensive and disabled by default.')
+    parser.add_argument('--slab', action='store_true', default=False,
+                        help='Treat the structure as a 2D slab with vacuum along the third cell vector: '
+                             'in-plane-only cell relaxation and NPT barostat, Nx x Ny x 1 supercells, '
+                             '2D q-point paths/meshes, and no out-of-plane cell perturbations in soft-mode searches.')
+    parser.add_argument('--fix-symmetry', action='store_true', default=False,
+                        help='Keep the input space group (ASE FixSymmetry, symprec 0.01) during the structure relaxation '
+                             'that precedes phonon/MD analysis. For MLIPs without exact rotational equivariance (e.g. PET), '
+                             'whose forces/stress can otherwise break the cell symmetry. Soft-mode search (GA etc.) '
+                             'offspring relaxations are not constrained.')
     parser.add_argument('--phonon-uq', action='store_true', default=False,
                         help='Compute phonon band structure with uncertainty quantification (UQ) using the LLPR committee ensemble. '
                              'Requires --engine pet with a UQ-capable model (pet-mad-xs or pet-mad-s v1.5.0) '

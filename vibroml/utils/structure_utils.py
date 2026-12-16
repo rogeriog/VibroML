@@ -19,6 +19,7 @@ from .utils import (
     CPUNEP,
     HAVE_UPET,
     UPETCalculator,
+    is_slab_mode,
 )
 from ase.build import make_supercell
 from ase.data import atomic_numbers, covalent_radii
@@ -730,6 +731,9 @@ def filter_supercells_by_atom_count(primitive_atoms, supercell_variants, max_ato
     Returns:
         list: Single-element list containing the best-fitting supercell variant
     """
+    if is_slab_mode():
+        supercell_variants = list(dict.fromkeys((nx, ny, 1) for nx, ny, _ in supercell_variants))
+
     if max_atoms_per_supercell is None:
         return supercell_variants
 
@@ -878,6 +882,10 @@ def generate_displaced_supercells(primitive_atoms,
    transformed_primitive_atoms = primitive_atoms.copy()  
    original_cell_params = transformed_primitive_atoms.get_cell().cellpar() # (a, b, c, alpha, beta, gamma)  
   
+   if is_slab_mode():
+       # No out-of-plane strain or tilt for slabs: c scale, alpha and beta are zeroed.
+       v = cell_transformation_vector
+       cell_transformation_vector = (v[0], v[1], 0.0, 0.0, 0.0, v[5])
    scale_a, scale_b, scale_c, scale_alpha, scale_beta, scale_gamma = cell_transformation_vector  
   
    new_a = original_cell_params[0] * (1.0 + scale_a)  
@@ -1115,6 +1123,9 @@ def generate_random_displaced_structures(primitive_atoms,
 
         # Apply cell transformation if provided
         if cell_transformation_vector is not None:
+            if is_slab_mode():
+                v = cell_transformation_vector
+                cell_transformation_vector = (v[0], v[1], 0.0, 0.0, 0.0, v[5])
             try:
                 # Get original cell parameters
                 original_cell_params = supercell_atoms.cell.cellpar()
@@ -1144,6 +1155,9 @@ def generate_random_displaced_structures(primitive_atoms,
                 # Small random perturbations to cell parameters (±2% for lengths, ±2° for angles)
                 cell_scale_perturbations = np.random.uniform(-0.02, 0.02, 3)
                 angle_perturbations = np.random.uniform(-2.0, 2.0, 3)
+                if is_slab_mode():
+                    cell_scale_perturbations[2] = 0.0
+                    angle_perturbations[:2] = 0.0
 
                 perturbed_cell_params = current_cell_params.copy()
                 perturbed_cell_params[0] *= (1.0 + cell_scale_perturbations[0])  # a
