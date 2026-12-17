@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vibroml"
-version = "0.1.0"
+version = "0.2.0"
 description = "A Python toolkit for ML-driven vibrational analysis of crystalline materials."
 readme = "README.md"
 license = "MIT"
@@ -82,6 +82,10 @@ vibroml = "vibroml.main:main"
 
 [tool.setuptools.packages.find]
 exclude = ["tests*", "examples*", "scripts*", "build*"]
+
+[tool.setuptools.package-data]
+# read at runtime by load_default_settings(); not shipped without this entry
+vibroml = ["default_settings.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

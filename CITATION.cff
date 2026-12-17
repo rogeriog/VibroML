@@ -14,7 +14,7 @@ authors:
 license: MIT
 repository-code: "https://github.com/rogeriog/VibroML"
 url: "https://github.com/rogeriog/VibroML"
-version: "0.1.0"
+version: "0.2.0"
 keywords:
   - phonons
   - dynamical stability
