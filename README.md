@@ -4,7 +4,7 @@
 </div>
 <h3 align="center">AI-Powered Vibrational Analysis & Stability Suite</h3>
 
-[![PyPI Version](https://img.shields.io/pypi/v/vibroml.svg)](https://pypi.org/project/vibroml/) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PyPI Version](https://img.shields.io/pypi/v/vibroml.svg)](https://pypi.org/project/vibroml/) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![arXiv](https://img.shields.io/badge/arXiv-2604.27685-b31b1b.svg)](https://arxiv.org/abs/2604.27685)
 
 ### Overview
 
@@ -342,3 +342,19 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for full 
 
 If you use VibroML in your work, please cite:
 
+R. A. Gouvêa and G.-M. Rignanese, "VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials", arXiv:2604.27685 (2026). https://doi.org/10.48550/arXiv.2604.27685
+
+```bibtex
+@misc{gouvea2026vibroml,
+  title         = {{VibroML}: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials},
+  author        = {Gouv{\^e}a, Rog{\'e}rio Almeida and Rignanese, Gian-Marco},
+  year          = {2026},
+  eprint        = {2604.27685},
+  archivePrefix = {arXiv},
+  primaryClass  = {cond-mat.mtrl-sci},
+  doi           = {10.48550/arXiv.2604.27685},
+  url           = {https://arxiv.org/abs/2604.27685}
+}
+```
+
+Citation metadata is also provided in [CITATION.cff](CITATION.cff), which GitHub uses for its "Cite this repository" button.

@@ -1,0 +1,38 @@
+cff-version: 1.2.0
+message: "If you use VibroML in your work, please cite the article below."
+title: "VibroML"
+abstract: >-
+  Automated toolkit for high-throughput vibrational analysis and dynamic
+  instability remediation of crystalline materials using machine-learned
+  interatomic potentials.
+type: software
+authors:
+  - given-names: "Rogério Almeida"
+    family-names: "Gouvêa"
+  - given-names: "Gian-Marco"
+    family-names: "Rignanese"
+license: MIT
+repository-code: "https://github.com/rogeriog/VibroML"
+url: "https://github.com/rogeriog/VibroML"
+version: "0.1.0"
+keywords:
+  - phonons
+  - dynamical stability
+  - machine-learned interatomic potentials
+  - materials science
+preferred-citation:
+  type: article
+  title: "VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials"
+  authors:
+    - given-names: "Rogério Almeida"
+      family-names: "Gouvêa"
+    - given-names: "Gian-Marco"
+      family-names: "Rignanese"
+  year: 2026
+  journal: "arXiv preprint"
+  doi: "10.48550/arXiv.2604.27685"
+  url: "https://arxiv.org/abs/2604.27685"
+  identifiers:
+    - type: other
+      value: "arXiv:2604.27685"
+      description: "arXiv identifier (cond-mat.mtrl-sci)"
