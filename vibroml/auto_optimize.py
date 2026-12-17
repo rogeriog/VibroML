@@ -1313,9 +1313,12 @@ def run_ga_soft_mode_optimization(args, base_output_dir, initial_atoms_for_soft_
                 print(f"Structures flagged as DECOMPOSED: {decomposed_count}/{total_samples} ({decomposed_count/total_samples*100:.1f}%)")
                 print(f"Structures flagged as STERIC_CLASH: {steric_clash_count}/{total_samples} ({steric_clash_count/total_samples*100:.1f}%)")
                 print(f"Structures flagged as INCOHERENT: {incoherent_count}/{total_samples} ({incoherent_count/total_samples*100:.1f}%)")
-                print(f"Reference energy (E_ref): {E_ref:.6f} eV/atom")
-                print(f"Decomposition threshold: {args.decomposition_threshold:.3f} eV")
-                print(f"Threshold condition: E_relax < E_ref - {args.decomposition_threshold:.3f} = {E_ref + decomposition_threshold:.6f} eV/atom")
+                if E_ref is not None:
+                    print(f"Reference energy (E_ref): {E_ref:.6f} eV/atom")
+                    print(f"Decomposition threshold: {args.decomposition_threshold:.3f} eV")
+                    print(f"Threshold condition: E_relax < E_ref - {args.decomposition_threshold:.3f} = {E_ref + decomposition_threshold:.6f} eV/atom")
+                else:
+                    print("Reference energy (E_ref): unavailable, decomposition filter disabled")
                 print(f"Steric-clash threshold: min bond ratio < {steric_clash_ratio} (sum of covalent radii)")
                 print(f"Coherence thresholds: bond connectivity < {coherence_conn_ratio}x, isolation < {coherence_iso_ratio}x (summed covalent radii)")
 
@@ -1362,9 +1365,12 @@ def run_ga_soft_mode_optimization(args, base_output_dir, initial_atoms_for_soft_
 
                 # Add decomposition tracking summary
                 f.write(f"--- Decomposition Analysis Summary ---\n")
-                f.write(f"Reference Energy (E_ref): {E_ref:.6f} eV/atom\n")
-                f.write(f"Decomposition Threshold: {args.decomposition_threshold:.3f} eV\n")
-                f.write(f"Threshold Condition: E_relax < E_ref - {args.decomposition_threshold:.3f} = {E_ref + decomposition_threshold:.6f} eV/atom\n")
+                if E_ref is not None:
+                    f.write(f"Reference Energy (E_ref): {E_ref:.6f} eV/atom\n")
+                    f.write(f"Decomposition Threshold: {args.decomposition_threshold:.3f} eV\n")
+                    f.write(f"Threshold Condition: E_relax < E_ref - {args.decomposition_threshold:.3f} = {E_ref + decomposition_threshold:.6f} eV/atom\n")
+                else:
+                    f.write("Reference Energy (E_ref): unavailable, decomposition filter disabled\n")
                 f.write(f"Total Samples: {total_samples}\n")
                 f.write(f"Structures Flagged as DECOMPOSED: {decomposed_count} ({decomposed_count/total_samples*100:.1f}%)\n")
                 f.write(f"Structures Flagged as STERIC_CLASH: {steric_clash_count} ({steric_clash_count/total_samples*100:.1f}%)\n")

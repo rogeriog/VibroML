@@ -141,6 +141,8 @@ def parse_supercell_dimensions(supercell_input):
     Parse supercell dimensions; in slab mode the out-of-plane repetition is forced to 1.
     """
     dims = _parse_supercell_dimensions(supercell_input)
+    if any(int(d) < 1 for d in dims):
+        raise ValueError(f"Supercell dimensions must be positive integers, got {dims}")
     if is_slab_mode():
         return (dims[0], dims[1], 1)
     return dims

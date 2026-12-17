@@ -358,7 +358,8 @@ def run_single_phonon_analysis(atoms, calculator, engine, units, supercell_dims,
       print(f'Total time taken for preloaded eigenmode processing: {time_taken:.2f} s')
 
       # Return the mode info and frequency
-      return [mode_info], converted_frequency, time_taken
+      # Same 4-tuple as the full analysis; no special-point tracking for a preloaded mode
+      return [mode_info], converted_frequency, time_taken, {}
 
    print("\n--- Step 1: Running Phonon Calculation ---")
    ph = run_phonon_calculation(atoms, calculator, supercell_dims, delta, output_dir, max_workers=max_workers,
@@ -367,7 +368,7 @@ def run_single_phonon_analysis(atoms, calculator, engine, units, supercell_dims,
                                checkpoint_model_path=checkpoint_model_path)
    if ph is None:
       print("Error during phonon calculation setup.")
-      return [], None, None # Return empty list for modes
+      return [], None, None, {} # Return empty list for modes
    
    print("\n--- Step 2: Getting and Processing Phonon Results ---")
    bs, path, dos, bs_energies, dos_energies, all_k_point_distances, special_k_point_distances, special_k_point_labels, discontinuities, y_label, bsmin = get_phonon_results(ph, atoms, units, phonon_path_npoints, phonon_dos_grid)
