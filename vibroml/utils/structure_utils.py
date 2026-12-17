@@ -19,6 +19,7 @@ from .utils import (
     CPUNEP,
     HAVE_UPET,
     UPETCalculator,
+    PET_MAD_VERSION,
     is_slab_mode,
 )
 from ase.build import make_supercell
@@ -516,9 +517,12 @@ def initialize_calculator(engine, model_name="medium-omat-0", checkpoint_path=No
             # model_name should be a full model string like "pet-mad-s", "pet-mad-xs",
             # "pet-omat-s", "pet-omat-l", etc.  Default is "pet-mad-s".
             pet_model = model_name if model_name != "medium-omat-0" else "pet-mad-s"
-            print(f"Initializing PET calculator with model: {pet_model} on device: {device}...")
+            # PET-MAD is pinned to v1.5.0: later checkpoints (v1.6.0, format 16) need a newer
+            # metatrain, and v1.5.0 is the release with the LLPR ensemble used by --phonon-uq.
+            pet_version = PET_MAD_VERSION if pet_model.startswith("pet-mad") else "latest"
+            print(f"Initializing PET calculator with model: {pet_model} (version {pet_version}) on device: {device}...")
             try:
-                calculator = UPETCalculator(model=pet_model, device=device)
+                calculator = UPETCalculator(model=pet_model, version=pet_version, device=device)
             except Exception as e:
                 sys.exit(f"Failed to initialize PET calculator with model '{pet_model}': {e}")
     else:

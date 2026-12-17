@@ -58,6 +58,8 @@ except ImportError:
 # Try importing upet (for PET-MAD and other PET universal MLIPs)
 HAVE_UPET = False
 UPETCalculator = None
+# Default PET-MAD release for --engine pet when no --checkpoint_model is given.
+PET_MAD_VERSION = "1.5.0"
 
 try:
     from upet.calculator import UPETCalculator
