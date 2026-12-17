@@ -103,6 +103,20 @@ class MinimumIterationOptimizer:
         """Attach callback to the underlying optimizer."""
         return self.optimizer.attach(callback)
 
+class RelaxationStopped(Exception):
+    """Raised by EnergyVolumeStopper to end a relaxation.
+
+    A dedicated exception: StopIteration raised from an optimizer observer is turned into
+    RuntimeError by Python (PEP 479), because ASE runs the optimizer as a generator.
+    ``reason`` is one of "energy_increase", "energy_drop", "volume_expansion", "max_steps".
+    """
+
+    def __init__(self, reason, detail):
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
+
+
 class EnergyVolumeStopper:
     def __init__(self, optimizer, energy_increase_threshold=0.5,
                  energy_decrease_threshold=-5.0, volume_threshold=2.5,
@@ -179,7 +193,7 @@ class EnergyVolumeStopper:
             if energy_change_from_initial > self.energy_increase_threshold:  
                 print(f"\n   STOPPING: Energy increased dramatically!")  
                 print(f"   Energy change from initial: {energy_change_from_initial:.6f} eV/atom > threshold {self.energy_increase_threshold} eV/atom")  
-                raise StopIteration  
+                raise RelaxationStopped("energy_increase", f"{energy_change_from_initial:+.3f} eV/atom from initial (threshold {self.energy_increase_threshold})")
               
             # Check 2: Dramatic energy decrease (unphysical drop)
             if energy_change_from_initial < self.energy_decrease_threshold:
@@ -189,7 +203,7 @@ class EnergyVolumeStopper:
                 print(f"\n   WARNING: If this structure failed during initial relaxation due to large energy changes,")
                 print(f"   consider increasing the --relaxation-patience parameter (current: {self.min_iterations}).")
                 print(f"   Try using --relaxation-patience 30 or higher to allow more initial relaxation steps.")
-                raise StopIteration
+                raise RelaxationStopped("energy_drop", f"{energy_change_from_initial:+.3f} eV/atom from initial (threshold {self.energy_decrease_threshold})")
               
             # Check 3: Volume expansion - add None check to prevent TypeError
             if self.initial_volume is None:
@@ -199,16 +213,16 @@ class EnergyVolumeStopper:
                 if volume_ratio > self.volume_threshold:
                     print(f"\n   STOPPING: Volume expanded too much!")
                     print(f"   Volume ratio: {volume_ratio:.2f} > threshold {self.volume_threshold}")
-                    raise StopIteration
+                    raise RelaxationStopped("volume_expansion", f"volume ratio {volume_ratio:.2f} (threshold {self.volume_threshold})")
               
             # Check 4: Max steps  
             if self.step_count >= self.max_steps:  
                 print(f"\n   STOPPING: Max steps ({self.max_steps}) reached.")  
-                raise StopIteration  
+                raise RelaxationStopped("max_steps", f"{self.max_steps} steps without convergence")
                   
         except Exception as e:  
-            if isinstance(e, StopIteration): # Check if it's the StopIteration we raised  
-                raise  # Re-raise StopIteration to halt the optimizer  
+            if isinstance(e, RelaxationStopped):
+                raise  # halt the optimizer
             print(f"\n   ERROR in energy/volume monitoring: {e}")
 
 
@@ -521,9 +535,10 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
             try:
                 opt.run(fmax=fmax)
                 relaxed_atoms = ucf.atoms.copy()  # Assign on successful run
-            except StopIteration:
-                print("   Optimization stopped by custom logger criteria.")
-                relaxed_atoms = ucf.atoms.copy()  # Also assign when logger stops it
+            except RelaxationStopped as e:
+                # Stopped relaxations are discarded, as before; the reason is reported.
+                print(f"   Relaxation stopped ({e}); structure discarded.")
+                relaxed_atoms = None
             except Exception as e:
                 print(f"   ERROR: An unexpected error occurred during {engine_tag} optimization: {e}")
                 import traceback
@@ -601,9 +616,10 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
             try:
                 opt.run(fmax=fmax)
                 relaxed_atoms = ucf.atoms.copy()
-            except StopIteration:
-                print("   Optimization stopped by custom logger criteria.")
-                relaxed_atoms = ucf.atoms.copy()
+            except RelaxationStopped as e:
+                # Stopped relaxations are discarded, as before; the reason is reported.
+                print(f"   Relaxation stopped ({e}); structure discarded.")
+                relaxed_atoms = None
             except Exception as e:
                 print(f"   ERROR: An unexpected error occurred during eSEN optimization: {e}")
                 import traceback
@@ -643,9 +659,10 @@ def relax_structure(atoms, calculator, engine, fmax, output_dir, original_cif_pa
             try:
                 opt.run(fmax=fmax)
                 relaxed_atoms = ucf.atoms.copy()
-            except StopIteration:
-                print("   Optimization stopped by custom logger criteria.")
-                relaxed_atoms = ucf.atoms.copy()
+            except RelaxationStopped as e:
+                # Stopped relaxations are discarded, as before; the reason is reported.
+                print(f"   Relaxation stopped ({e}); structure discarded.")
+                relaxed_atoms = None
             except Exception as e:
                 print(f"   ERROR: An unexpected error occurred during UMA optimization: {e}")
                 import traceback
@@ -933,8 +950,12 @@ def relax_structures_in_folder(folder_path: str, calculator: Calculator, engine:
                  try:
                      optimizer.run(fmax=fmax)
                      print(f"  Relaxation of {cif_file} completed.")
-                 except StopIteration:
-                     print(f"  Relaxation of {cif_file} stopped by custom logger criteria.")
+                 except RelaxationStopped as e:
+                     # Stopped relaxations are excluded from the pool; the reason is recorded.
+                     print(f"  Relaxation of {cif_file} stopped ({e}); structure excluded.")
+                     summary_f.write(f"Relaxation Status: STOPPED ({e.reason})\n")
+                     summary_f.write(f"Detail: {e.detail}\n\n")
+                     continue
                  except Exception as e:
                      print(f"  ERROR: An unexpected error occurred during optimization of {cif_file}: {e}")
                      import traceback
