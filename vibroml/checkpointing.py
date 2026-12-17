@@ -340,22 +340,46 @@ class CheckpointManager:
                 except Exception: pass
         return {'checkpoints': []}
     
-    def load_latest_checkpoint(self) -> Optional[Tuple[dict, dict]]:
-        """Load the most recent valid checkpoint."""
-        if not self.latest_checkpoint_path.exists():
-            return None
-
+    def _read_checkpoint_file(self, path: Path) -> Optional[dict]:
+        """Read a checkpoint file (gzip, or uncompressed legacy); None if unreadable."""
         try:
-            with gzip.open(self.latest_checkpoint_path, 'rt', encoding='utf-8') as f:
-                checkpoint_data = json.load(f)
+            with gzip.open(path, 'rt', encoding='utf-8') as f:
+                return json.load(f)
         except Exception:
             try:
                 # Fallback for uncompressed legacy files
-                with open(self.latest_checkpoint_path, 'r') as f:
-                    checkpoint_data = json.load(f)
+                with open(path, 'r') as f:
+                    return json.load(f)
             except Exception as e:
-                print(f"⚠ Error loading checkpoint: {e}")
+                print(f"⚠ Error loading checkpoint {path.name}: {e}")
                 return None
+
+    def load_latest_checkpoint(self) -> Optional[Tuple[dict, dict]]:
+        """Load the most recent valid checkpoint.
+
+        The newest checkpoint is used if it is readable and its hash matches its content;
+        otherwise the most recent older checkpoint that passes these checks.
+        """
+        if not self.latest_checkpoint_path.exists():
+            return None
+
+        candidates = [self.latest_checkpoint_path] + [
+            self.checkpoint_dir / c['filename'] for c in reversed(self.list_checkpoints())]
+        checkpoint_data = None
+        for path in candidates:
+            if not path.exists():
+                continue
+            data = self._read_checkpoint_file(path)
+            if data is None:
+                continue
+            if not self._verify_hash(data):
+                print(f"⚠ Checkpoint {path.name} failed the integrity check (hash mismatch); trying an older one")
+                continue
+            checkpoint_data = data
+            break
+        if checkpoint_data is None:
+            print("⚠ No checkpoint passed the integrity check")
+            return None
 
         # Verify mode
         if checkpoint_data.get('mode') != self.mode:
