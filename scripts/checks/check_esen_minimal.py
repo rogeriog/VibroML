@@ -4,6 +4,11 @@
 import sys
 import os
 
+import pytest
+
+# eSEN runs through fairchem-core; skip when it is not installed.
+pytest.importorskip("fairchem.core")
+
 def test_imports():
     """Test if VibroML utilities can be imported."""
     print("Testing imports...")

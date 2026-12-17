@@ -39,6 +39,7 @@ class TestOpticalModeIntegration:
         mock_dos = Mock()
         mock_bs_energies = np.array([[1.0, 2.0, 3.0]])  # No soft modes
         mock_dos_energies = np.array([1.0, 2.0, 3.0])
+        mock_dos.get_weights.return_value = np.array([0.1, 0.2, 0.3])  # one weight per DOS energy
         mock_all_k_distances = np.array([0.0])
         mock_special_k_distances = np.array([0.0])
         mock_special_k_labels = ['Gamma']
@@ -100,7 +101,7 @@ class TestOpticalModeIntegration:
             assert bsmin == 1.0
             assert isinstance(time_taken, float)
     
-    def test_main_script_integration(self):
+    def test_main_script_integration(self, tmp_path, monkeypatch):
         """Test that the main script can handle the new parameter."""
         from vibroml.main import main
         import sys
@@ -109,21 +110,25 @@ class TestOpticalModeIntegration:
         # Mock sys.argv to simulate command line arguments
         test_args = [
             'vibroml',
-            '--cif', 'tests/test_structures/simple_cubic.cif',
+            '--cif', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'test_structures', 'simple_cubic.cif'),
             '--engine', 'mace',
             '--units', 'THz',
             '--negative_phonon_threshold_thz', '-0.1'
         ]
         
+        # main() imported these names itself, so they are patched in vibroml.main; it writes its
+        # output folder into the working directory, so it runs in a temporary one.
+        monkeypatch.chdir(tmp_path)
         with patch.object(sys, 'argv', test_args):
             with patch('vibroml.main.run_single_phonon_analysis') as mock_run:
-                with patch('vibroml.utils.structure_utils.load_structure') as mock_load:
-                    with patch('vibroml.utils.structure_utils.initialize_calculator') as mock_calc:
-                        with patch('vibroml.utils.relaxation_utils.relax_structure') as mock_relax:
+                with patch('vibroml.main.load_structure') as mock_load:
+                    with patch('vibroml.main.initialize_calculator') as mock_calc:
+                        with patch('vibroml.main.relax_structure') as mock_relax:
                             # Mock the structure loading
-                            mock_load.return_value = self.atoms
+                            from pymatgen.io.ase import AseAtomsAdaptor
+                            mock_load.return_value = (AseAtomsAdaptor.get_structure(self.atoms), self.atoms)
                             mock_calc.return_value = Mock()
-                            mock_relax.return_value = (self.atoms, True)
+                            mock_relax.return_value = self.atoms
                             
                             # Mock run_single_phonon_analysis to avoid actual computation
                             mock_run.return_value = ([], 0.0, 1.0, {})
@@ -142,17 +147,17 @@ class TestOpticalModeIntegration:
     def test_genetic_algorithm_integration(self):
         """Test that the genetic algorithm workflow can use the new functionality."""
         from vibroml.auto_optimize import run_ga_soft_mode_optimization
+        from vibroml.utils.genetic_algorithm import GeneticAlgorithm
         from unittest.mock import patch, Mock
         import argparse
         
-        # Create mock args
-        mock_args = Mock()
-        mock_args.engine = "mace"
-        mock_args.units = "THz"
+        # Arguments from the real parser, so every option (e.g. decomposition_threshold)
+        # has its actual default; a bare Mock lacks options added after this test.
+        from vibroml.utils.utils import get_arg_parser_and_settings
+        parser, _ = get_arg_parser_and_settings()
+        mock_args = parser.parse_args(['--cif', 'test.cif', '--engine', 'mace', '--units', 'THz',
+                                       '--delta', '0.01', '--fmax', '0.001'])
         mock_args.supercell_dims = (2, 2, 2)
-        mock_args.delta = 0.01
-        mock_args.fmax = 0.001
-        mock_args.cif = "test.cif"
         
         # Mock initial soft modes info
         initial_soft_modes = [
@@ -167,7 +172,8 @@ class TestOpticalModeIntegration:
         
         with patch('vibroml.auto_optimize.initialize_calculator') as mock_init_calc:
             with patch('vibroml.auto_optimize.run_single_phonon_analysis') as mock_run_phonon:
-                with patch('vibroml.auto_optimize.GeneticAlgorithm') as mock_ga:
+                # The GA itself is cheap and pure: run the real class (wrapped, to record calls).
+                with patch('vibroml.auto_optimize.GeneticAlgorithm', wraps=GeneticAlgorithm) as mock_ga:
                     with patch('vibroml.auto_optimize.generate_displaced_supercells') as mock_gen:
                         with patch('vibroml.auto_optimize.relax_structures_in_folder') as mock_relax:
                             with patch('vibroml.auto_optimize.find_lowest_energy_structures') as mock_find:
@@ -175,12 +181,6 @@ class TestOpticalModeIntegration:
                                     # Setup mocks
                                     mock_init_calc.return_value = Mock()
                                     mock_run_phonon.return_value = (initial_soft_modes, -1.0, 1.0, {})
-                                    mock_ga_instance = Mock()
-                                    mock_ga.return_value = mock_ga_instance
-                                    mock_ga_instance.evolve.return_value = []
-                                    mock_ga_instance.population = [
-                                        {'params': (1.0, 0.0, (1.0, 1.0, 1.0, 0.0, 0.0, 0.0), (2, 2, 2), True), 'fitness': None, 'mutation_data': {'mode_replaced': False, 'selected_mode': None}}
-                                    ]
                                     mock_gen.return_value = []
                                     mock_relax.return_value = []
                                     mock_find.return_value = []

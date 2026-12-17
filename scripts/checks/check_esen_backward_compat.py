@@ -4,7 +4,11 @@ Test eSEN engine backward compatibility after UMA integration.
 """
 
 import sys
-sys.path.insert(0, '/globalscratch/ucl/modl/rgouvea/VibroML')
+
+import pytest
+
+# eSEN runs through fairchem-core; skip when it is not installed.
+pytest.importorskip("fairchem.core")
 
 from vibroml.utils.structure_utils import initialize_calculator
 from ase.build import bulk

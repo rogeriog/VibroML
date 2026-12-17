@@ -7,6 +7,7 @@ import tempfile
 import shutil
 from unittest.mock import patch, Mock
 import numpy as np
+from ase.calculators.calculator import Calculator, all_changes
 
 # Add the parent directory to the path so we can import vibroml
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -22,6 +23,22 @@ from vibroml.utils.neb_utils import (
     run_neb_optimization
 )
 from vibroml.utils.structure_utils import load_structure
+from vibroml.utils.neb_utils import make_structures_compatible
+
+# NEB end points: LiF simple cubic (2 atoms) and LiF hexagonal (4 atoms), both tracked in tests/.
+STRUCTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_structures")
+INITIAL_CIF = os.path.join(STRUCTURES_DIR, "simple_cubic.cif")
+FINAL_CIF = os.path.join(STRUCTURES_DIR, "hexagonal.cif")
+
+
+class _FlatCalculator(Calculator):
+    """Constant energy, zero forces and stress for any number of atoms (stands in for an MLIP)."""
+
+    implemented_properties = ["energy", "forces", "stress"]
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        self.results = {"energy": -10.0, "forces": np.zeros((len(self.atoms), 3)), "stress": np.zeros(6)}
 from vibroml.auto_optimize import run_neb_soft_mode_optimization, run_ci_neb_soft_mode_optimization
 
 
@@ -30,40 +47,34 @@ class TestNEBUtils:
     
     def test_linear_interpolate_structures(self):
         """Test linear interpolation between two structures."""
-        # Load test structures
-        initial_cif = "test_structures/simple_cubic.cif"
-        final_cif = "test_structures/hexagonal.cif"
-        
-        if not os.path.exists(initial_cif) or not os.path.exists(final_cif):
-            pytest.skip("Test structures not available")
-        
-        _, initial_atoms = load_structure(initial_cif)
-        _, final_atoms = load_structure(final_cif)
-        
-        if initial_atoms is None or final_atoms is None:
-            pytest.skip("Could not load test structures")
-        
+        _, initial_atoms = load_structure(INITIAL_CIF)
+        _, final_atoms = load_structure(FINAL_CIF)
+
         # Test interpolation with 3 intermediate images
         num_images = 3
         images = linear_interpolate_structures(initial_atoms, final_atoms, num_images)
-        
+
         # Should have initial + intermediate + final = 5 total images
         assert len(images) == num_images + 2
-        
-        # First and last should match input structures
-        assert len(images[0]) == len(initial_atoms)
-        assert len(images[-1]) == len(final_atoms)
-        
-        # Check that intermediate images have reasonable positions
-        initial_pos = initial_atoms.get_positions()
-        final_pos = final_atoms.get_positions()
-        
+
+        # End points are the size-matched, atom-mapped structures (2 + 4 atoms -> 4 + 4)
+        start, end = make_structures_compatible(initial_atoms, final_atoms)
+        assert {len(img) for img in images} == {len(start)} == {len(end)}
+        np.testing.assert_allclose(images[0].positions, start.positions)
+        np.testing.assert_allclose(images[-1].positions, end.positions)
+
+        # Intermediate images interpolate the cell and the fractional coordinates
+        # (shortest periodic path)
+        f0, f1 = start.get_scaled_positions(), end.get_scaled_positions()
+        df = f1 - f0
+        df -= np.round(df)
         for i in range(1, num_images + 1):
-            img_pos = images[i].get_positions()
-            # Each intermediate image should be between initial and final
             alpha = i / (num_images + 1)
-            expected_pos = (1 - alpha) * initial_pos + alpha * final_pos
-            np.testing.assert_allclose(img_pos, expected_pos, rtol=1e-10)
+            np.testing.assert_allclose(images[i].cell, (1 - alpha) * start.cell + alpha * end.cell, atol=1e-10)
+            expected = (f0 + alpha * df) % 1.0
+            diff = images[i].get_scaled_positions() - expected
+            diff -= np.round(diff)
+            np.testing.assert_allclose(diff, 0.0, atol=1e-8)
     
     def test_calculate_tangent(self):
         """Test tangent calculation for NEB."""
@@ -160,22 +171,15 @@ class TestNEBIntegration:
     def test_neb_optimization_basic(self, mock_init_calc, temp_dir):
         """Test basic NEB optimization workflow."""
         # Skip if test structures not available
-        initial_cif = "examples/LiF_simplecubic/LiFsimplecubic.cif"
-        final_cif = "examples/LiF_simplecubic/GA_LiFsimplecubic_phonon_output_20250831-152432/final_structures/top_1_iter4_sample40_LiFsimplecubic_energy_m4p8264_conventional_freqp19p5107THz.cif"
-        
-        if not os.path.exists(initial_cif) or not os.path.exists(final_cif):
-            pytest.skip("Test structures not available")
-        
+        initial_cif, final_cif = INITIAL_CIF, FINAL_CIF
+
         _, initial_atoms = load_structure(initial_cif)
         _, final_atoms = load_structure(final_cif)
         
         if initial_atoms is None or final_atoms is None:
             pytest.skip("Could not load test structures")
         
-        # Mock calculator
-        mock_calculator = Mock()
-        mock_calculator.get_potential_energy.return_value = -10.0
-        mock_calculator.get_forces.return_value = np.zeros((len(initial_atoms), 3))
+        mock_calculator = _FlatCalculator()
         mock_init_calc.return_value = mock_calculator
         
         # Run NEB optimization with minimal parameters
@@ -205,41 +209,32 @@ class TestNEBIntegration:
         # Check that output files were created
         assert os.path.exists(os.path.join(temp_dir, "images_iter_0000"))
     
-    @patch('vibroml.utils.structure_utils.initialize_calculator')
-    @patch('vibroml.utils.phonon_utils.run_single_phonon_analysis')
+    # patched where auto_optimize looks the names up, so no MLIP is loaded
+    @patch('vibroml.auto_optimize.initialize_calculator')
+    @patch('vibroml.auto_optimize.run_single_phonon_analysis')
     def test_neb_soft_mode_optimization(self, mock_phonon_analysis, mock_init_calc, temp_dir):
         """Test the full NEB soft mode optimization workflow."""
         # Skip if test structures not available
-        initial_cif = "examples/LiF_simplecubic/LiFsimplecubic.cif"
-        final_cif = "examples/LiF_simplecubic/GA_LiFsimplecubic_phonon_output_20250831-152432/final_structures/top_1_iter4_sample40_LiFsimplecubic_energy_m4p8264_conventional_freqp19p5107THz.cif"
-        
-        if not os.path.exists(initial_cif) or not os.path.exists(final_cif):
-            pytest.skip("Test structures not available")
-        
+        initial_cif, final_cif = INITIAL_CIF, FINAL_CIF
+
         _, initial_atoms = load_structure(initial_cif)
         
         if initial_atoms is None:
             pytest.skip("Could not load initial structure")
         
-        # Mock calculator
-        mock_calculator = Mock()
-        mock_calculator.get_potential_energy.return_value = -10.0
-        mock_calculator.get_forces.return_value = np.zeros((len(initial_atoms), 3))
+        mock_calculator = _FlatCalculator()
         mock_init_calc.return_value = mock_calculator
         
         # Mock phonon analysis
         mock_phonon_analysis.return_value = ([], -1.0, 10.0, {})
         
-        # Mock args object
-        mock_args = Mock()
-        mock_args.cif = initial_cif
+        # Arguments from the real parser, so every option has its actual default
+        from vibroml.utils.utils import get_arg_parser_and_settings
+        parser, _ = get_arg_parser_and_settings()
+        mock_args = parser.parse_args(['--cif', initial_cif, '--engine', 'mace', '--units', 'THz',
+                                       '--delta', '0.01', '--fmax', '0.001'])
         mock_args.final_cif = final_cif
-        mock_args.engine = "mace"
-        mock_args.model_name = "medium"
-        mock_args.units = "THz"
         mock_args.supercell_dims = (2, 2, 2)
-        mock_args.delta = 0.01
-        mock_args.fmax = 0.001
         
         # Run NEB soft mode optimization
         run_neb_soft_mode_optimization(

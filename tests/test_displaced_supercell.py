@@ -1,6 +1,7 @@
 """Optimized tests for VibroML displaced supercell generation and mode visualization."""
 
 import pytest
+import sys
 import os
 import tempfile
 import shutil
@@ -9,8 +10,12 @@ import json
 import re
 from pathlib import Path
 
+# End-to-end runs of the vibroml command line with an MLIP: select with `pytest -m slow`.
+pytestmark = pytest.mark.slow
+
 # Test configuration
-CONDA_ENV_PATH = "/globalscratch/ucl/modl/rgouvea/vibroml_env/"
+# Run the vibroml command line with the interpreter running pytest (no conda environment path).
+VIBROML_CMD = [sys.executable, "-m", "vibroml.main"]
 
 # Fast test parameters for displaced supercell generation
 FAST_DISPLACED_PARAMS = [
@@ -71,7 +76,7 @@ loop_
 
     def run_vibroml_command(self, args, cwd=None, timeout=300):
         """Run a vibroml command and return the result."""
-        cmd = ["conda", "run", "-p", CONDA_ENV_PATH, "vibroml"] + args
+        cmd = VIBROML_CMD + args
 
         try:
             result = subprocess.run(
@@ -85,7 +90,7 @@ loop_
         except subprocess.TimeoutExpired:
             pytest.skip(f"Command timed out after {timeout} seconds")
         except FileNotFoundError:
-            pytest.skip("vibroml command not found - conda environment may not be available")
+            pytest.fail(f"Could not run {VIBROML_CMD}")
 
     def validate_displaced_supercell_files(self, mode_gen_dir, expected_q_pattern, expected_mode, expected_displacement=None):
         """Validate that displaced supercell files are generated correctly."""
@@ -147,7 +152,7 @@ loop_
             assert result.returncode == 0, f"Command failed for q={q_point}, mode={band_idx} with stderr: {result.stderr}"
 
             # Check that output directory was created
-            output_dirs = [d for d in os.listdir(test_dir) if d.startswith("simple_cubic_phonon_output_")]
+            output_dirs = [d for d in os.listdir(test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
             assert len(output_dirs) > 0, f"No output directory created for q={q_point}, mode={band_idx}"
 
             output_dir = os.path.join(test_dir, output_dirs[0])
@@ -198,7 +203,7 @@ loop_
             assert result.returncode == 0, f"Command failed for units {units} with stderr: {result.stderr}"
 
             # Check that output directory was created
-            output_dirs = [d for d in os.listdir(units_dir) if d.startswith("simple_cubic_phonon_output_")]
+            output_dirs = [d for d in os.listdir(units_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
             assert len(output_dirs) > 0, f"No output directory created for units {units}"
 
             output_dir = os.path.join(units_dir, output_dirs[0])
@@ -211,50 +216,6 @@ loop_
                 settings = json.load(f)
                 assert settings["units"] == units
 
-    def test_displaced_supercell_anisotropic_supercell(self, simple_cif_file, temp_dir):
-        """Test displaced supercell generation with anisotropic supercells."""
-        os.chdir(temp_dir)
-
-        args = [
-            "--cif", simple_cif_file,
-            "--engine", "mace",
-            "--q", "0.0,0.0,0.5",  # Z point
-            "--band_idx", "2",     # Third mode
-            "--displacement", "0.08",
-            "--supercell", "2,3,1",  # Anisotropic supercell
-            "--units", "THz"
-        ] + FAST_DISPLACED_PARAMS
-
-        result = self.run_vibroml_command(args, cwd=temp_dir)
-
-        # Check that command completed successfully
-        assert result.returncode == 0, f"Command failed with stderr: {result.stderr}"
-
-        # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
-        assert len(output_dirs) > 0, "No output directory created"
-
-        output_dir = os.path.join(temp_dir, output_dirs[0])
-
-        # Check that mode generation directory exists
-        mode_gen_dirs = [d for d in os.listdir(output_dir) if d.startswith("mode_gen_")]
-        assert len(mode_gen_dirs) > 0, "No mode generation directory found"
-
-        mode_gen_dir = os.path.join(output_dir, mode_gen_dirs[0])
-
-        # Validate displaced supercell files
-        self.validate_displaced_supercell_files(
-            mode_gen_dir, "q_0p000_0p000_0p500", 2, 0.08
-        )
-
-        # Check that settings reflect the anisotropic supercell
-        settings_file = os.path.join(output_dir, "initial_settings.json")
-        assert os.path.exists(settings_file), "Initial settings file not found"
-
-        with open(settings_file, 'r') as f:
-            settings = json.load(f)
-            assert settings["supercell_dims"] == [2, 3, 1]
-    
     @pytest.mark.slow
     def test_displaced_supercell_anisotropic_supercell(self, simple_cif_file, temp_dir):
         """Test displaced supercell generation with anisotropic supercell."""
@@ -268,7 +229,7 @@ loop_
             "--displacement", "0.08",
             "--supercell", "2,3,1",  # Anisotropic supercell
             "--units", "THz"
-        ] + FAST_DISPLACED_PARAMS
+        ] + FAST_DISPLACED_PARAMS[2:]  # without its "--supercell 1,1,1", which would override 2,3,1
 
         result = self.run_vibroml_command(args, cwd=temp_dir)
 
@@ -276,7 +237,7 @@ loop_
         assert result.returncode == 0, f"Command failed with stderr: {result.stderr}"
 
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
 
         output_dir = os.path.join(temp_dir, output_dirs[0])
@@ -336,7 +297,7 @@ loop_
         assert result.returncode == 0, f"Displaced supercell generation failed: {result.stderr}"
 
         # Check that output directory was created with expected structure
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
 
         output_dir = os.path.join(temp_dir, output_dirs[0])

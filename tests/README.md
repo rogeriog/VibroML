@@ -6,7 +6,6 @@ This directory contains the comprehensive test suite for the VibroML package, de
 
 The tests are organized into several files, each focusing on specific aspects of the VibroML package:
 
-*   `run_integration_tests.py`: The main script for orchestrating and running the integration and unit tests.
 *   `test_auto_ga.py`: Tests specifically for the Genetic Algorithm (GA) auto mode.
 *   `test_auto_traditional.py`: Tests specifically for the traditional auto mode.
 *   `test_comprehensive_integration.py`: Contains a basic phonon calculation smoke test and unit tests for anisotropic supercell configuration parsing.
@@ -18,44 +17,16 @@ The tests are organized into several files, each focusing on specific aspects of
 
 #### How to Run Tests
 
-All tests should be run using the `run_integration_tests.py` script, which manages the test execution, environment checks, and reporting.
+Run pytest from the repository root with the Python environment in which VibroML is installed:
 
-1.  **Navigate to the `tests/` directory:**
-    ```bash
-    cd tests/
-    ```
+```bash
+pytest                 # unit and fast integration tests (slow tests are deselected by default)
+pytest -m slow         # end-to-end runs of the vibroml command line with an MLIP (use a GPU node)
+pytest -m "slow or not slow"   # everything
+```
 
-2.  **Execute the test runner with desired options:**
+Tests that need an optional package (fairchem-core for eSEN/UMA, upet for PET, the GPUMD binary)
+are skipped when it is not installed. The end-to-end tests call `python -m vibroml.main` with the
+interpreter that runs pytest, so no environment path has to be configured.
 
-    *   **Run default (quick) integration tests and unit tests:**
-        ```bash
-        python run_integration_tests.py
-        ```
-
-    *   **Run all integration tests and unit tests:**
-        ```bash
-        python run_integration_tests.py --type all
-        ```
-
-    *   **Run specific categories of integration tests:**
-        ```bash
-        python run_integration_tests.py --type basic
-        python run_integration_tests.py --type auto
-        python run_integration_tests.py --type displaced
-        python run_integration_tests.py --type units
-        ```
-
-    *   **Run only unit tests (skipping integration tests):**
-        ```bash
-        python run_integration_tests.py --unit-tests-only
-        ```
-
-    *   **Skip the initial conda environment check (use with caution):**
-        ```bash
-        python run_integration_tests.py --skip-env-check
-        ```
-
-#### Requirements
-
-*   A working Conda environment with `vibroml` and `pytest` installed.
-*   The `CONDA_ENV_PATH` specified in `run_integration_tests.py` must point to your active VibroML Conda environment.
+Standalone engine checks and helper scripts that are not pytest tests are in `scripts/checks/`.

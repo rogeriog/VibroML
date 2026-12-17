@@ -1,6 +1,7 @@
 """Optimized tests for screen_supercell_ns argument parsing and functionality."""
 
 import pytest
+import sys
 import os
 import tempfile
 import shutil
@@ -8,13 +9,25 @@ import subprocess
 import json
 from pathlib import Path
 
+# End-to-end runs of the vibroml command line with an MLIP: select with `pytest -m slow`.
+pytestmark = pytest.mark.slow
+
 # Test configuration
-CONDA_ENV_PATH = "/globalscratch/ucl/modl/rgouvea/vibroml_env/"
+# Run the vibroml command line with the interpreter running pytest (no conda environment path).
+VIBROML_CMD = [sys.executable, "-m", "vibroml.main"]
 
 # Fast test parameters for screen_supercell_ns testing
 FAST_SCREEN_PARAMS = [
     "--screen_deltas", "0.05",
     "--screen_fmax_values", "0.01",
+    "--soft_mode_max_iterations", "1",
+    "--no-relax"
+]
+
+# --auto pairs the screening lists element-wise, so two supercells need two deltas and two fmax values.
+FAST_SCREEN_PARAMS_TWO = [
+    "--screen_deltas", "0.05", "0.05",
+    "--screen_fmax_values", "0.01", "0.01",
     "--soft_mode_max_iterations", "1",
     "--no-relax"
 ]
@@ -70,7 +83,7 @@ loop_
     
     def run_vibroml_command(self, args, cwd=None, timeout=300):
         """Run a vibroml command and return the result."""
-        cmd = ["conda", "run", "-p", CONDA_ENV_PATH, "vibroml"] + args
+        cmd = VIBROML_CMD + args
         
         try:
             result = subprocess.run(
@@ -84,7 +97,7 @@ loop_
         except subprocess.TimeoutExpired:
             pytest.skip(f"Command timed out after {timeout} seconds")
         except FileNotFoundError:
-            pytest.skip("vibroml command not found - conda environment may not be available")
+            pytest.fail(f"Could not run {VIBROML_CMD}")
     
     def test_screen_supercell_ns_single_value(self, simple_cif_file, temp_dir):
         """Test screen_supercell_ns with a single value."""
@@ -105,7 +118,7 @@ loop_
         assert result.returncode == 0, f"Command failed with stderr: {result.stderr}"
         
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
         
         output_dir = os.path.join(temp_dir, output_dirs[0])
@@ -131,7 +144,7 @@ loop_
             "--method", "traditional",
             "--screen_supercell_ns", "2", "3",  # Multiple values
             "--units", "THz"
-        ] + FAST_SCREEN_PARAMS
+        ] + FAST_SCREEN_PARAMS_TWO
         
         result = self.run_vibroml_command(args, cwd=temp_dir)
         
@@ -139,7 +152,7 @@ loop_
         assert result.returncode == 0, f"Command failed with stderr: {result.stderr}"
         
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
         
         output_dir = os.path.join(temp_dir, output_dirs[0])
@@ -165,7 +178,7 @@ loop_
             "--method", "traditional",
             "--screen_supercell_ns", "2,2,1", "1,1,2",  # Anisotropic supercells
             "--units", "THz"
-        ] + FAST_SCREEN_PARAMS
+        ] + FAST_SCREEN_PARAMS_TWO
         
         result = self.run_vibroml_command(args, cwd=temp_dir)
         
@@ -173,7 +186,7 @@ loop_
         assert result.returncode == 0, f"Command failed with stderr: {result.stderr}"
         
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
         
         output_dir = os.path.join(temp_dir, output_dirs[0])
@@ -221,7 +234,7 @@ loop_
             "--num_new_points_per_iteration", "2",
             "--ga_generations", "2",
             "--units", "THz"
-        ] + FAST_SCREEN_PARAMS
+        ] + FAST_SCREEN_PARAMS_TWO
         
         result = self.run_vibroml_command(args, cwd=temp_dir, timeout=300)
         
@@ -229,7 +242,7 @@ loop_
         assert result.returncode == 0, f"GA method with screen_supercell_ns failed: {result.stderr}"
         
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created for GA method"
         
         output_dir = os.path.join(temp_dir, output_dirs[0])

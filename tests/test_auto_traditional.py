@@ -1,9 +1,13 @@
 import pytest
+import sys
 import os
 import shutil
 import subprocess
 import json
 import time
+
+# End-to-end runs of the vibroml command line with an MLIP: select with `pytest -m slow`.
+pytestmark = pytest.mark.slow
 
 # Get the absolute path of the directory containing this script
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -12,8 +16,8 @@ CIF_FILE_PATH = os.path.join(SCRIPT_DIR, "test_structures", "simple_cubic.cif")
 
 
 # Define the path to the Conda environment
-CONDA_ENV_PATH = "/globalscratch/ucl/modl/rgouvea/vibroml_env/"
-VIBROML_COMMAND = os.path.join(CONDA_ENV_PATH, "bin", "vibroml")
+# Run the vibroml command line with the interpreter running pytest (no conda environment path).
+VIBROML_COMMAND = [sys.executable, "-m", "vibroml.main"]
 
 # Define a base directory for test outputs
 TEST_OUTPUT_BASE_DIR = "vibroml_test_outputs"
@@ -91,7 +95,7 @@ class TestAutoTraditionalMode:
 
     def _run_vibroml_command(self, args, cwd):
         """Helper to run vibroml command and capture output."""
-        command = [VIBROML_COMMAND] + args
+        command = VIBROML_COMMAND + args
         print(f"  Executing command: {' '.join(command)} in {cwd}")
         start_time = time.time()
         try:
@@ -101,7 +105,6 @@ class TestAutoTraditionalMode:
                 capture_output=True,
                 text=True,
                 check=True,
-                env={"PATH": os.environ["PATH"], "CONDA_PREFIX": CONDA_ENV_PATH}
             )
             end_time = time.time()
             print(f"  Command executed successfully in {end_time - start_time:.2f} seconds.")
@@ -143,7 +146,7 @@ class TestAutoTraditionalMode:
         
         self._run_vibroml_command(command_args, cwd=self.current_test_dir)
 
-        output_dirs = [d for d in os.listdir(self.current_test_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(self.current_test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) == 1, "Expected exactly one output directory."
         output_dir = os.path.join(self.current_test_dir, output_dirs[0])
 
@@ -186,7 +189,7 @@ class TestAutoTraditionalMode:
 
         self._run_vibroml_command(command_args, cwd=self.current_test_dir)
 
-        output_dirs = [d for d in os.listdir(self.current_test_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(self.current_test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) == 1, "Expected exactly one output directory."
         output_dir = os.path.join(self.current_test_dir, output_dirs[0])
         

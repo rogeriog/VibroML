@@ -68,7 +68,8 @@ class TestOpticalModeSelection:
         mock_get_eigenvector.return_value = np.random.rand(8, 3)  # 8 atoms, 3 directions
         
         with tempfile.TemporaryDirectory() as temp_dir:
-            result = analyze_special_points_and_modes(
+            # Returns (selected modes, tracked special-point modes)
+            result, _tracked = analyze_special_points_and_modes(
                 ph=self.mock_ph,
                 path=self.mock_path,
                 bs_energies=self.bs_energies_no_soft,
@@ -110,7 +111,8 @@ class TestOpticalModeSelection:
         mock_get_eigenvector.return_value = np.random.rand(8, 3)
         
         with tempfile.TemporaryDirectory() as temp_dir:
-            result = analyze_special_points_and_modes(
+            # Returns (selected modes, tracked special-point modes)
+            result, _tracked = analyze_special_points_and_modes(
                 ph=self.mock_ph,
                 path=self.mock_path,
                 bs_energies=self.bs_energies_with_soft,
@@ -124,17 +126,15 @@ class TestOpticalModeSelection:
                 negative_phonon_threshold=-0.1  # Threshold provided
             )
             
-            # Should return 2 soft modes
-            assert len(result) == 2
-            
-            # Check that the returned modes are the softest (most negative)
+            # Soft modes are deduplicated by q-point (softest band per point): only Gamma
+            # is soft in this data, so one mode is returned although two bands are negative.
+            assert len(result) == 1
             assert result[0]['frequency'] == -2.0  # Most negative at Gamma
-            assert result[1]['frequency'] == -1.0  # Second most negative at Gamma
-            
+
             # Check that processing function was called with softest mode prefix
             call_args = mock_process_save.call_args_list
+            assert len(call_args) == 1
             assert "softest_mode_1" in call_args[0][1]['prefix']
-            assert "softest_mode_2" in call_args[1][1]['prefix']
     
     @patch('vibroml.utils.phonon_utils.get_eigenvector_for_q_and_band_index')
     def test_no_threshold_provided_returns_empty(self, mock_get_eigenvector):
@@ -142,7 +142,8 @@ class TestOpticalModeSelection:
         from vibroml.utils.phonon_utils import analyze_special_points_and_modes
         
         with tempfile.TemporaryDirectory() as temp_dir:
-            result = analyze_special_points_and_modes(
+            # Returns (selected modes, tracked special-point modes)
+            result, _tracked = analyze_special_points_and_modes(
                 ph=self.mock_ph,
                 path=self.mock_path,
                 bs_energies=self.bs_energies_no_soft,

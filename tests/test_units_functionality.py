@@ -1,6 +1,7 @@
 """Optimized tests for VibroML output units functionality (THz, cm-1, eV)."""
 
 import pytest
+import sys
 import os
 import tempfile
 import shutil
@@ -9,8 +10,12 @@ import json
 import re
 from pathlib import Path
 
+# End-to-end runs of the vibroml command line with an MLIP: select with `pytest -m slow`.
+pytestmark = pytest.mark.slow
+
 # Test configuration
-CONDA_ENV_PATH = "/globalscratch/ucl/modl/rgouvea/vibroml_env/"
+# Run the vibroml command line with the interpreter running pytest (no conda environment path).
+VIBROML_CMD = [sys.executable, "-m", "vibroml.main"]
 
 # Fast test parameters for units testing
 FAST_UNITS_PARAMS = [
@@ -71,7 +76,7 @@ loop_
 
     def run_vibroml_command(self, args, cwd=None, timeout=300):
         """Run a vibroml command and return the result."""
-        cmd = ["conda", "run", "-p", CONDA_ENV_PATH, "vibroml"] + args
+        cmd = VIBROML_CMD + args
 
         try:
             result = subprocess.run(
@@ -85,7 +90,7 @@ loop_
         except subprocess.TimeoutExpired:
             pytest.skip(f"Command timed out after {timeout} seconds")
         except FileNotFoundError:
-            pytest.skip("vibroml command not found - conda environment may not be available")
+            pytest.fail(f"Could not run {VIBROML_CMD}")
 
     @pytest.mark.slow
     def test_units_comprehensive(self, simple_cif_file, temp_dir):
@@ -113,7 +118,7 @@ loop_
             assert units in result.stdout, f"{units} units not found in output"
 
             # Check that output directory was created
-            output_dirs = [d for d in os.listdir(units_dir) if d.startswith("simple_cubic_phonon_output_")]
+            output_dirs = [d for d in os.listdir(units_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
             assert len(output_dirs) > 0, f"No output directory created for {units}"
 
             output_dir = os.path.join(units_dir, output_dirs[0])
@@ -141,7 +146,7 @@ loop_
         assert result_thz.returncode == 0, f"THz test failed: {result_thz.stderr}"
 
         # Verify that settings are saved correctly
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
 
         output_dir = os.path.join(temp_dir, output_dirs[0])
@@ -183,7 +188,7 @@ loop_
         assert result.returncode == 0, f"Command failed: {result.stderr}"
 
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created"
 
         output_dir = os.path.join(temp_dir, output_dirs[0])
@@ -223,7 +228,7 @@ loop_
         assert "cm-1" in result.stdout, "cm-1 units not found in auto mode output"
 
         # Check that output directory was created
-        output_dirs = [d for d in os.listdir(temp_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(temp_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         assert len(output_dirs) > 0, "No output directory created for auto mode"
 
         output_dir = os.path.join(temp_dir, output_dirs[0])

@@ -1,11 +1,15 @@
 """Integration tests for VibroML auto mode with GA method."""
 
 import pytest
+import sys
 import os
 import shutil
 import subprocess
 import json
 import time # Import time for consistent logging
+
+# End-to-end runs of the vibroml command line with an MLIP: select with `pytest -m slow`.
+pytestmark = pytest.mark.slow
 
 # Get the absolute path of the directory containing this script
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -13,8 +17,8 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 CIF_FILE_PATH = os.path.join(SCRIPT_DIR, "test_structures", "simple_cubic.cif")
 
 # Define the path to the Conda environment
-CONDA_ENV_PATH = "/globalscratch/ucl/modl/rgouvea/vibroml_env/"
-VIBROML_COMMAND = os.path.join(CONDA_ENV_PATH, "bin", "vibroml")
+# Run the vibroml command line with the interpreter running pytest (no conda environment path).
+VIBROML_COMMAND = [sys.executable, "-m", "vibroml.main"]
 
 # Define a base directory for test outputs
 TEST_OUTPUT_BASE_DIR = "vibroml_ga_test_outputs"
@@ -120,7 +124,7 @@ class TestAutoGAMode:
         This version adapts to handle the expected StopIteration error.
         """
         print(f"\n--- _run_vibroml_command helper function invoked ---")
-        command = [VIBROML_COMMAND] + args
+        command = VIBROML_COMMAND + args
         full_command_str = ' '.join(command)
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Attempting to execute command:")
         print(f"     - Command: {full_command_str}")
@@ -135,7 +139,6 @@ class TestAutoGAMode:
                 capture_output=True,
                 text=True,
                 check=True, # We still want to check for other unexpected errors
-                env={"PATH": os.environ["PATH"], "CONDA_PREFIX": CONDA_ENV_PATH}
             )
             end_time = time.time()
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Subprocess.run completed in {end_time - start_time:.2f} seconds.")
@@ -164,7 +167,7 @@ class TestAutoGAMode:
                 pytest.fail(f"VibroML command failed with an unexpected error: {e}")
         except FileNotFoundError:
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] CRITICAL ERROR: VibroML command not found at {VIBROML_COMMAND}.")
-            pytest.fail(f"VibroML command not found at {VIBROML_COMMAND}. Check CONDA_ENV_PATH.")
+            pytest.fail(f"Could not run {VIBROML_COMMAND}")
         except subprocess.TimeoutExpired as e:
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] ERROR: Command timed out after {e.timeout} seconds.")
             pytest.fail(f"Command timed out after {e.timeout} seconds.")
@@ -218,7 +221,7 @@ class TestAutoGAMode:
         
         # --- Part 1: Validate Basic Execution and Parameters ---
         print("\n--- Part 1: Validating Basic Execution and Parameters ---")
-        output_dirs = [d for d in os.listdir(self.current_test_dir) if d.startswith("simple_cubic_phonon_output_")]
+        output_dirs = [d for d in os.listdir(self.current_test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Found output directories: {output_dirs}")
         assert len(output_dirs) == 1, f"Expected exactly one output directory, but found {len(output_dirs)}."
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Assertion passed: Correct number of output directories found.")
@@ -258,7 +261,8 @@ class TestAutoGAMode:
         
         self._validate_output_files(parameter_sweep_path, ["run_settings.json", "phonon_bs_dos_simple_cubic_N2x2x2_D0.03_F0.01.png"])
         
-        ga_iteration_path = os.path.join(output_dir, "iter_1")
+        # GA generations are written as main_iter_<i>_gen_<g> (the traditional method uses iter_<i>)
+        ga_iteration_path = os.path.join(output_dir, "main_iter_1_gen_1")
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Checking for GA iteration directory: '{ga_iteration_path}'.")
         assert os.path.isdir(ga_iteration_path), f"Expected GA iteration directory '{ga_iteration_path}' not found."
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: GA iteration directory found.")
@@ -304,7 +308,7 @@ class TestAutoGAMode:
             
             self._run_vibroml_command(command_args, cwd=units_test_dir)
             
-            output_dirs = [d for d in os.listdir(units_test_dir) if d.startswith("simple_cubic_phonon_output_")]
+            output_dirs = [d for d in os.listdir(units_test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Found output directories for units '{units}': {output_dirs}")
             assert len(output_dirs) == 1, f"Expected exactly one output directory for units {units}."
             print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Assertion passed: Correct number of output directories found.")
@@ -384,8 +388,8 @@ class TestAutoGAMode:
         
         # Compare settings files
         print(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Comparing settings files for GA and traditional methods.")
-        ga_output_dirs = [d for d in os.listdir(ga_test_dir) if d.startswith("simple_cubic_phonon_output_")]
-        trad_output_dirs = [d for d in os.listdir(trad_test_dir) if d.startswith("simple_cubic_phonon_output_")]
+        ga_output_dirs = [d for d in os.listdir(ga_test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
+        trad_output_dirs = [d for d in os.listdir(trad_test_dir) if (d.startswith("simple_cubic_") and "_phonon_output_" in d)]
         
         assert len(ga_output_dirs) == 1 and len(trad_output_dirs) == 1, "Output directories not created as expected"
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Found 1 output directory for each method. Assertion passed.")
@@ -448,12 +452,12 @@ class TestAutoGAMode:
 
         # Verify that GA workflow was executed (not just phonon-only)
         # Output directory should have the GA method suffix
-        output_dirs = [d for d in os.listdir(ga_test_dir) if d.startswith("simple_cubic_GA_phonon_output_")]
+        output_dirs = [d for d in os.listdir(ga_test_dir) if (d.startswith("simple_cubic_") and "_GA_phonon_output_" in d)]
         assert len(output_dirs) == 1, f"Expected exactly one output directory with GA suffix, found {len(output_dirs)}. Available dirs: {os.listdir(ga_test_dir)}"
         output_dir = os.path.join(ga_test_dir, output_dirs[0])
 
         # Check that GA-specific output directories exist (indicating GA workflow ran)
-        ga_iteration_dirs = [d for d in os.listdir(output_dir) if d.startswith("ga_iteration_")]
+        ga_iteration_dirs = [d for d in os.listdir(output_dir) if d.startswith("main_iter_")]
         print(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}] INFO: Found GA iteration directories: {ga_iteration_dirs}")
         assert len(ga_iteration_dirs) > 0, "No GA iteration directories found - GA workflow may not have executed"
 

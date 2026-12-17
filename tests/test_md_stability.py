@@ -88,7 +88,7 @@ class TestMDArgumentParsing:
         assert args.equilibration_fraction == settings['md_equilibration_fraction']
 
         # Check new MLIP-optimized stability threshold defaults
-        assert args.volume_threshold == 4.0  # Generous 4% threshold
+        assert args.volume_threshold == 6.0  # 6% threshold (parser and determine_stability default)
         assert args.rmsd_threshold == 1.0     # Generous 1.0 Å threshold
         assert args.rdf_threshold == 0.5      # Lower 0.5 threshold
 
@@ -232,111 +232,36 @@ H2 0.5 0.5 0.5
         if os.path.exists(self.test_dir):
             shutil.rmtree(self.test_dir)
     
-    @patch('vibroml.utils.structure_utils.initialize_calculator')
-    @patch('vibroml.utils.md_utils.setup_nvt_ensemble')
-    @patch('vibroml.utils.md_utils.setup_npt_ensemble')
-    @patch('vibroml.utils.md_utils.analyze_trajectory_stability')
-    @patch('vibroml.utils.md_utils.analyze_energy_trajectory')
-    @patch('vibroml.utils.md_utils.determine_stability')
-    def test_md_workflow_integration(self, mock_stability, mock_energy, mock_trajectory,
-                                   mock_npt, mock_nvt, mock_calculator):
-        """Test integration of MD workflow with mocked components."""
+    def test_md_workflow_integration(self):
+        """Short real MD run (EMT on fcc Cu) through run_md_stability_analysis.
+
+        The calculator is replaced where auto_optimize looks it up, so no MLIP is
+        loaded; every other step (supercell, NVT ramp, NPT, trajectory analysis,
+        verdict, output files) runs unmodified.
+        """
+        from ase.build import bulk
+        from ase.calculators.emt import EMT
+        from ase.io import write
         from vibroml.auto_optimize import run_md_stability_analysis
-        from vibroml.utils.structure_utils import load_structure
-        
-        # Mock calculator
-        mock_calc = Mock()
-        mock_calculator.return_value = mock_calc
+        from vibroml.utils.utils import get_arg_parser_and_settings
 
-        # Mock NVT dynamics
-        mock_nvt_dynamics = Mock()
-        mock_nvt_dynamics.nsteps = 0
-        mock_nvt_dynamics.atoms.get_temperature.return_value = 300.0
-        mock_nvt.return_value = mock_nvt_dynamics
+        cif = os.path.join(self.test_dir, 'cu.cif')
+        atoms = bulk('Cu', 'fcc', a=3.61, cubic=True)
+        write(cif, atoms)
+        parser, _ = get_arg_parser_and_settings()
+        args = parser.parse_args(['--cif', cif, '--method', 'md_stability', '--time', '0.4',
+                                  '--temp', '300', '--supercell-size', '2x2x2'])
 
-        # Mock NPT dynamics
-        mock_npt_dynamics = Mock()
-        mock_npt_dynamics.atoms.get_temperature.return_value = 300.0
-        mock_npt_dynamics.atoms.get_volume.return_value = 125.0
-        mock_npt.return_value = mock_npt_dynamics
-        
-        # Mock trajectory analysis results
-        mock_trajectory.return_value = {
-            'rmsd_mean': 0.3,
-            'rmsd_std': 0.1,
-            'rmsd_trend': 0.001,
-            'volume_mean_change': 1.0,
-            'volume_std_change': 0.5,
-            'volume_max_change': 2.0,
-            'rdf_correlation': 0.95,
-            'production_frames': 1000,
-            'production_time_fs': np.arange(1000) * 1.0 * 8,  # Mock time array
-            'volume_reference_frames': 63,  # 500 fs / (1.0 fs * 8 interval) ≈ 63
-            'volume_reference_time_fs': 500.0,
-            'timestep_fs': 1.0,
-            'production_interval': 8,
-            'average_volume': 125.0,
-            'rmsd_values': np.random.rand(1000) * 0.1 + 0.25,  # Mock RMSD values
-            'volume_changes': np.random.rand(1000) * 2.0 - 1.0,  # Mock volume changes
-            'initial_rdf': (np.linspace(0, 8, 100), np.random.rand(100)),
-            'final_rdf': (np.linspace(0, 8, 100), np.random.rand(100))
-        }
-        
-        mock_energy.return_value = {
-            'has_energy_data': True,
-            'energy_mean': -1.5,
-            'energy_std': 0.01,
-            'energy_drift': 1e-6,
-            'energy_values': np.random.rand(1000) * 0.01 - 1.5  # Mock energy values
-        }
-        
-        mock_stability.return_value = {
-            'verdict': 'STABLE',
-            'confidence': 'HIGH',
-            'criteria': {'rmsd_stable': True, 'volume_stable': True, 'rdf_stable': True},
-            'reasoning': ['All criteria passed']
-        }
-        
-        # Create mock arguments
-        args = Mock()
-        args.cif = self.test_cif
-        args.engine = 'mace'
-        args.model_name = 'medium-omat-0'
-        args.temp = 300.0
-        args.pressure = 0.0
-        args.time = 1.0  # Short simulation for testing
-        args.supercell_size = '2x2x2'
-        args.equilibration_fraction = 0.2
-        args.save_yaml = False
-        
-        # Load test structure
-        struct, atoms = load_structure(self.test_cif)
-        assert atoms is not None, "Failed to load test structure"
-        
-        # Run MD stability analysis
-        with patch('vibroml.auto_optimize.write'), \
-             patch('vibroml.auto_optimize.read'), \
-             patch('ase.io.trajectory.Trajectory'), \
-             patch('vibroml.utils.md_utils.StressMDLogger'), \
-             patch('vibroml.utils.md_utils.save_trajectory_analysis_plots') as mock_plots:
-            
-            mock_plots.return_value = ['plot1.png', 'plot2.png']
-            
+        with patch('vibroml.auto_optimize.initialize_calculator', return_value=EMT()):
             result = run_md_stability_analysis(args, self.test_dir, atoms)
-        
-        # Verify the result
-        assert result is not None
-        assert result['verdict'] == 'STABLE'
-        assert result['confidence'] == 'HIGH'
 
-        # Verify mocks were called
-        mock_calculator.assert_called_once()
-        mock_nvt.assert_called_once()  # NVT setup should be called
-        assert mock_npt.call_count == 2  # NPT setup should be called twice (equilibration + production)
-        mock_trajectory.assert_called_once()
-        mock_energy.assert_called_once()
-        mock_stability.assert_called_once()
-    
+        assert result is not None
+        assert result['verdict'] in ('STABLE', 'UNSTABLE')
+        assert set(result['criteria']) >= {'rmsd_stable', 'volume_stable', 'rdf_stable'}
+        out = os.path.join(self.test_dir, 'md_stability_analysis')
+        for suffix in ('_md_stability_summary.csv', '_final_structure.cif', '_md_stability_report.txt'):
+            assert any(f.endswith(suffix) for f in os.listdir(out)), suffix
+
     def test_md_method_validation(self):
         """Test MD method validation in main workflow."""
         from vibroml.main import main
